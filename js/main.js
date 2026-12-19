@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { buildMaterials, buildWorld, M, MAP_HALF, TOWNS, lootSpots, footprints, rayWorld, collide, insideSolid } from './world.js';
+import { buildMaterials, buildWorld, M, MAP_HALF, TOWNS, lootSpots, footprints, rayWorld, collide, insideSolid, makeGrass } from './world.js';
 import { makeHumanoid, animateHumanoid, makeGun, makeParachute, makePlane, LOOKS, randomLook } from './models.js';
 import * as A from './audio.js';
 import * as TX from './textures.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 const $ = id => document.getElementById(id);
 const V3 = THREE.Vector3;
@@ -39,7 +40,8 @@ const skyMat = new THREE.ShaderMaterial({
     float s = max(dot(normalize(vW), sunDir),0.0); c += vec3(1.0,0.85,0.6)*pow(s,300.0)*2.5 + vec3(1.0,0.8,0.5)*pow(s,8.0)*0.25;
     if(vW.y<0.0) c = hor; gl_FragColor = vec4(c,1.0);} `
 });
-{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.35; }
+{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.35;
+  new RGBELoader().load('tex/sky.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pm.fromEquirectangular(t).texture; scene.environmentIntensity = 0.55; t.dispose(); }); }
 const sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 32, 16), skyMat); scene.add(sky);
 const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5a5040, 1.1); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
@@ -63,7 +65,7 @@ const AMMO_NAMES = { leve: 'Munição leve', pesada: 'Munição pesada', cartuch
 
 // ---------------- game state ----------------
 const G = {
-  phase: 'loading', t: 0, matchT: 0, fighters: [], player: null, loot: [], plane: null,
+  phase: 'loading', t: 0, matchT: 0, fighters: [], player: null, loot: [], drops: [], dropI: 0, plane: null,
   planePath: null, planeT: 0, planeDur: 32, tracers: [], particles: [], alive: 0, look: 0,
   zone: null, landedAt: 0, result: null,
 };
@@ -162,6 +164,21 @@ const TIER_COL = [0xcccccc, 0xd8d8d8, 0x5fd35f, 0x4aa8ff, 0xc77dff];
 const ammoMat = { leve: new THREE.MeshStandardMaterial({ color: 0xc9a43a, roughness: 0.6 }), pesada: new THREE.MeshStandardMaterial({ color: 0x4a7a3a, roughness: 0.6 }), cartucho: new THREE.MeshStandardMaterial({ color: 0xa83a2a, roughness: 0.6 }) };
 const medMat = new THREE.MeshStandardMaterial({ map: TX.texMedkit(), roughness: 0.5 });
 const vestMat = new THREE.MeshStandardMaterial({ color: 0x2f5f8a, roughness: 0.7, map: TX.texFabric() });
+const ringMats = TIER_COL.map(c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.8, depthWrite: false }));
+const beamG = new THREE.CylinderGeometry(0.05, 0.12, 3.2, 6, 1, true).translate(0, 1.6, 0);
+const beamMats = [...TIER_COL, 0xff4a2a].map(c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+let crateWood = null; const mkCrateWood = () => crateWood || (crateWood = new THREE.MeshStandardMaterial({ map: TX.PH.brown_planks_09?.map || TX.texWood(), normalMap: TX.PH.brown_planks_09?.normal || null, color: 0xb08a5a, roughness: 0.85 }));
+const crateDrop = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.15, map: TX.texCamo([[110, 130, 86], [82, 100, 66], [140, 146, 104]]) });
+const crateTrim = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.6, metalness: 0.6 });
+const crateStripe = new THREE.MeshStandardMaterial({ color: 0xff5a1a, roughness: 0.5, emissive: 0x551800 });
+function makeCrate(drop) {
+  const g = new THREE.Group(); const w = drop ? 1.3 : 0.95, h = drop ? 1.0 : 0.7;
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w * 0.75), drop ? crateDrop : mkCrateWood()); b.position.y = h / 2; b.castShadow = true; g.add(b);
+  for (const sx of [-1, 1]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.06, h + 0.02, w * 0.75 + 0.02), crateTrim); t.position.set(sx * (w / 2 - 0.08), h / 2, 0); g.add(t); }
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.06, w * 0.75 + 0.04), crateTrim); lid.position.y = h; g.add(lid);
+  if (drop) { const st = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.14, w * 0.75 + 0.02), crateStripe); st.position.y = h * 0.62; g.add(st); }
+  return g;
+}
 function makeLoot(kind, x, z, extra = {}) {
   const g = new THREE.Group(); const inner = new THREE.Group(); g.add(inner);
   let tier = 1, label = '';
@@ -169,10 +186,12 @@ function makeLoot(kind, x, z, extra = {}) {
   else if (kind === 'ammo') { const b = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.22, 0.28), ammoMat[extra.type]); inner.add(b); label = AMMO_NAMES[extra.type]; }
   else if (kind === 'med') { const b = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.2, 0.3), medMat); inner.add(b); label = 'Kit médico'; tier = 2; }
   else if (kind === 'armor') { const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.2, 4, 10), vestMat); b.scale.set(1.2, 1, 0.6); inner.add(b); label = 'Colete'; tier = 3; }
-  inner.position.y = 0.45;
-  const ring = new THREE.Mesh(ringG, new THREE.MeshBasicMaterial({ color: TIER_COL[tier], transparent: true, opacity: 0.75, depthWrite: false })); ring.position.y = 0.03; g.add(ring);
+  else if (kind === 'crate') { const c = makeCrate(extra.drop); inner.add(c); label = extra.drop ? 'Suprimento' : 'Caixa de ' + extra.owner; tier = extra.drop ? 4 : 2; }
+  inner.position.y = kind === 'crate' ? 0 : 0.45;
+  const ring = new THREE.Mesh(ringG, ringMats[tier]); ring.position.y = 0.03; if (kind === 'crate') ring.scale.setScalar(2.4); g.add(ring);
+  const beam = new THREE.Mesh(beamG, beamMats[kind === 'crate' && extra.drop ? 5 : tier]); beam.position.y = 0.05; if (kind === 'crate') beam.scale.set(2, extra.drop ? 6 : 1.6, 2); g.add(beam);
   g.position.set(x, 0, z); scene.add(g);
-  const L = { kind, ...extra, g, inner, label, tier, pos: g.position, taken: false };
+  const L = { kind, ...extra, g, inner, beam, label, tier, pos: g.position, taken: false };
   G.loot.push(L); return L;
 }
 function spawnLoot() {
@@ -195,11 +214,60 @@ function takeLoot(f, L) {
   } else if (L.kind === 'ammo') f.ammo[L.type] += L.n;
   else if (L.kind === 'med') { if (f.meds >= 5) return false; f.meds += L.n; }
   else if (L.kind === 'armor') { if (f.armor >= 100) return false; f.armor = Math.min(100, f.armor + L.n); f.m.vest.visible = true; }
-  L.taken = true; scene.remove(L.g);
+  L.taken = true; if (L.g) scene.remove(L.g);
   if (f.isPlayer) { A.sfxPickup(); toast('+ ' + L.label); }
   return true;
 }
+function botWants(b, L) {
+  return L.kind === 'gun' ? (!b.slots[0] || !b.slots[1] || W[L.id].tier > Math.min(W[b.slots[0].id].tier, W[b.slots[1].id].tier)) : L.kind === 'ammo' ? (b.slots.some(s => s && W[s.id].type === L.type) && b.ammo[L.type] < 120) : L.kind === 'med' ? b.meds < 3 : L.n > b.armor + 10;
+}
+function crateItems(f) {
+  const items = [];
+  for (const s of f.slots) if (s) items.push({ kind: 'gun', id: s.id, mag: s.mag, label: W[s.id].name, tier: W[s.id].tier });
+  for (const t in f.ammo) if (f.ammo[t] > 0) items.push({ kind: 'ammo', type: t, n: f.ammo[t], label: AMMO_NAMES[t] + ' ×' + f.ammo[t], tier: 1 });
+  if (f.meds > 0) items.push({ kind: 'med', n: f.meds, label: 'Kit médico ×' + f.meds, tier: 2 });
+  if (f.armor > 20) items.push({ kind: 'armor', n: Math.round(f.armor), label: 'Colete ' + Math.round(f.armor) + '%', tier: 3 });
+  return items;
+}
+function takeFromCrate(f, C, it) {
+  if (it.taken) return false;
+  const ok = takeLoot(f, it); if (!ok) return false;
+  C.items = C.items.filter(x => !x.taken);
+  if (!C.items.length) { C.taken = true; scene.remove(C.g); }
+  return true;
+}
+function spawnCrate(x, z, items, extra) {
+  if (!items.length) return null;
+  const C = makeLoot('crate', x, z, { items, ...extra }); C.inner.rotation.y = Math.random() * 6.28; return C;
+}
+// supply drops
+const DROP_TIMES = [65, 150, 240];
+function spawnSupplyDrop() {
+  const z = G.zone; let x = 0, zz = 0;
+  for (let k = 0; k < 30; k++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * Math.min(z.tr, z.r) * 0.6; x = clamp(z.tx + Math.cos(a) * r, -MAP_HALF + 20, MAP_HALF - 20); zz = clamp(z.tz + Math.sin(a) * r, -MAP_HALF + 20, MAP_HALF - 20); if (!insideSolid(x, zz)) break; }
+  const g1 = Math.random() < 0.5 ? 'sniper' : 'fuzil', g2 = g1 === 'sniper' ? 'fuzil' : (Math.random() < 0.5 ? 'escopeta' : 'smg');
+  const items = [g1, g2].map(id => ({ kind: 'gun', id, mag: W[id].mag, label: W[id].name, tier: W[id].tier }));
+  const ts = [...new Set([W[g1].type, W[g2].type])]; for (const t of ts) { const n = t === 'cartucho' ? 24 : 90; items.push({ kind: 'ammo', type: t, n, label: AMMO_NAMES[t] + ' ×' + n, tier: 1 }); }
+  items.push({ kind: 'armor', n: 100, label: 'Colete 100%', tier: 3 }, { kind: 'med', n: 2, label: 'Kit médico ×2', tier: 2 });
+  const C = spawnCrate(x, zz, items, { drop: true, landed: false }); C.g.position.y = 150; C.beam.visible = false;
+  C.chute = makeParachute(); C.chute.scale.setScalar(0.75); C.chute.position.y = 4.4; C.g.add(C.chute);
+  G.drops.push(C); announce('SUPRIMENTO A CAMINHO', 'Armas raras caindo de paraquedas · veja o mapa'); A.sfxAlarm();
+}
+function updateDrops(dt) {
+  if (G.phase === 'play') while (G.dropI < DROP_TIMES.length && G.matchT > DROP_TIMES[G.dropI]) { G.dropI++; spawnSupplyDrop(); }
+  for (const C of G.drops) {
+    if (C.taken) continue;
+    if (!C.landed) {
+      C.g.position.y -= dt * 7; C.inner.rotation.y += dt * 0.3; C.g.rotation.z = Math.sin(G.t * 1.3) * 0.06;
+      if (C.g.position.y <= 0) { C.g.position.y = 0; C.g.rotation.z = 0; C.landed = true; C.g.remove(C.chute); C.beam.visible = true; C.smokeT = 45; A.sfxLand?.(); }
+    } else if (C.smokeT > 0) {
+      C.smokeT -= dt; C._st = (C._st || 0) - dt;
+      if (C._st <= 0 && C.g.visible) { C._st = 0.28; sprite(puffTex, new V3(C.pos.x + rand(-0.3, 0.3), 1.2, C.pos.z + rand(-0.3, 0.3)), 1.2, 0xc8705a, 4, new V3(rand(-0.4, 0.6), rand(2.2, 3.2), rand(-0.4, 0.4)), THREE.NormalBlending, 3.5); }
+    }
+  }
+}
 function dropAll(f) {
+  if (f.state === 'ground' || f.pos.y < 2) { spawnCrate(f.pos.x, f.pos.z, crateItems(f), { owner: f.name }); return; }
   const p = f.pos; let i = 0; const spot = () => { const a = i++ * 1.3; return [p.x + Math.cos(a) * 0.9, p.z + Math.sin(a) * 0.9]; };
   for (const s of f.slots) if (s) { const [x, z] = spot(); makeLoot('gun', x, z, { id: s.id, mag: s.mag }); }
   for (const t in f.ammo) if (f.ammo[t] > 0) { const [x, z] = spot(); makeLoot('ammo', x, z, { type: t, n: f.ammo[t] }); }
@@ -413,18 +481,22 @@ function updatePlayer(dt) {
   if (!input.fire) p._fired = false;
   if (p.recoilAcc > 0 && p.cool < -0.05) { const r = Math.min(p.recoilAcc, dt * 0.6); p.pitch -= r; p.recoilAcc -= r; }
   // pickup auto for ammo/med/armor; guns when empty-handed
-  nearLoot = null; let nd = 2.2;
+  nearLoot = null; nearCrate = null; let nd = 2.2, cd = 9;
   for (const L of G.loot) {
     if (L.taken) continue; const d = Math.hypot(L.pos.x - p.pos.x, L.pos.z - p.pos.z);
+    if (L.kind === 'crate') { if (d < 2.6 && L.landed !== false && d < cd) { cd = d; nearCrate = L; } continue; }
     if (d < 1.6 && L.kind !== 'gun') { takeLoot(p, L); continue; }
     if (L.kind === 'gun' && d < nd) { nd = d; nearLoot = L; }
   }
+  if (nearCrate) { for (const it of nearCrate.items.slice()) if (it.kind === 'ammo' || (it.kind === 'med' && p.meds < 5) || (it.kind === 'armor' && it.n > p.armor)) { if (it.kind === 'armor') p.armor = 0; takeFromCrate(p, nearCrate, it); } if (nearCrate.taken) nearCrate = null; }
+  if (nearCrate && !p.slots[0] && !p.slots[1]) { const g = nearCrate.items.find(i => i.kind === 'gun'); if (g) takeFromCrate(p, nearCrate, g); }
   if (nearLoot && p.slots[0] == null && p.slots[1] == null) { takeLoot(p, nearLoot); nearLoot = null; }
   if (input.keys.KeyE && nearLoot) { takeLoot(p, nearLoot); input.keys.KeyE = false; nearLoot = null; }
+  else if (input.keys.KeyE && nearCrate) { const g = nearCrate.items.find(i => i.kind === 'gun'); if (g) takeFromCrate(p, nearCrate, g); input.keys.KeyE = false; }
   // zone damage
   zoneDamage(p, dt);
 }
-let nearLoot = null;
+let nearLoot = null, nearCrate = null, grassUpd = null;
 function zoneDamage(f, dt) {
   if (!outsideZone(f.pos) || f.state !== 'ground') { f._zt = 0; return; }
   f._zt = (f._zt || 0) + dt;
@@ -521,7 +593,7 @@ function updateBot(b, dt) {
           for (const L of G.loot) {
             if (L.taken) continue; const d = Math.hypot(L.pos.x - b.pos.x, L.pos.z - b.pos.z);
             if (d > bd) continue;
-            const want = L.kind === 'gun' ? (!b.slots[0] || !b.slots[1] || W[L.id].tier > Math.min(W[b.slots[0].id].tier, W[b.slots[1].id].tier)) : L.kind === 'ammo' ? (b.slots.some(s => s && W[s.id].type === L.type) && b.ammo[L.type] < 90) : L.kind === 'med' ? b.meds < 3 : b.armor < 60;
+            const want = L.kind === 'crate' ? (L.landed !== false && L.items.some(it => botWants(b, it))) : L.kind === 'gun' ? (!b.slots[0] || !b.slots[1] || W[L.id].tier > Math.min(W[b.slots[0].id].tier, W[b.slots[1].id].tier)) : L.kind === 'ammo' ? (b.slots.some(s => s && W[s.id].type === L.type) && b.ammo[L.type] < 90) : L.kind === 'med' ? b.meds < 3 : b.armor < 60;
             if (want) { bd = d; ai.lootTarget = L; }
           }
         }
@@ -532,7 +604,9 @@ function updateBot(b, dt) {
       if (ai.lootTarget && Math.hypot(ai.lootTarget.pos.x - b.pos.x, ai.lootTarget.pos.z - b.pos.z) < 1.5) {
         const L = ai.lootTarget;
         if (L.kind === 'gun' && b.slots[0] && b.slots[1]) b.cur = W[b.slots[0].id].tier <= W[b.slots[1].id].tier ? 0 : 1;
-        takeLoot(b, L); ai.lootTarget = null;
+        if (L.kind === 'crate') { for (const it of L.items.slice()) if (botWants(b, it)) { if (it.kind === 'gun' && b.slots[0] && b.slots[1]) b.cur = W[b.slots[0].id].tier <= W[b.slots[1].id].tier ? 0 : 1; if (it.kind === 'armor') b.armor = 0; takeFromCrate(b, L, it); } }
+        else takeLoot(b, L);
+        ai.lootTarget = null;
         // prefer best gun
         if (b.slots[0] && b.slots[1]) b.cur = W[b.slots[0].id].tier >= W[b.slots[1].id].tier ? 0 : 1;
       }
@@ -665,6 +739,16 @@ function updateHUD(dt) {
   });
   const pk = $('pickup');
   if (nearLoot && p.state === 'ground' && p.alive) { pk.classList.remove('hidden'); $('pickupBtn').textContent = (isTouch ? 'PEGAR ' : '[E] PEGAR ') + nearLoot.label.toUpperCase(); } else pk.classList.add('hidden');
+  const cp2 = $('cratePanel');
+  if (nearCrate && p.state === 'ground' && p.alive && nearCrate.items.length) {
+    const key = nearCrate.items.map(i => i.label).join('|') + p.slots.map(x => x?.id).join();
+    if (cp2.dataset.k !== key) {
+      cp2.dataset.k = key;
+      cp2.innerHTML = `<div class="ctitle">${nearCrate.label.toUpperCase()}</div>` + nearCrate.items.map((it, i) => `<button class="citem t${it.tier}" data-i="${i}"><span class="cdot"></span>${it.label}<b>${it.kind === 'gun' ? (p.slots[0] && p.slots[1] ? 'TROCAR' : 'PEGAR') : 'PEGAR'}</b></button>`).join('');
+      cp2._crate = nearCrate;
+    }
+    cp2.classList.remove('hidden');
+  } else { cp2.classList.add('hidden'); cp2.dataset.k = ''; }
   const prog = $('progress');
   if (p.reloading > 0 || p.healing > 0) { prog.style.display = 'flex'; const tot = p.reloading > 0 ? p.weapon.reload : 3; const v = p.reloading > 0 ? p.reloading : p.healing; $('progtxt').textContent = p.reloading > 0 ? 'Recarregando' : 'Usando kit médico'; $('progbar').style.width = (100 - v / tot * 100) + '%'; } else prog.style.display = 'none';
   $('zonetint').style.opacity = outsideZone(p.pos) && p.state === 'ground' ? 1 : 0;
@@ -701,8 +785,12 @@ function drawMinimap() {
   const k = mapBase.k; const sx = (c.x - range + mapBase.off) * k, sz = (c.z - range + mapBase.off) * k;
   mctx.drawImage(mapBase.c, sx, sz, range * 2 * k, range * 2 * k, 0, 0, S, S);
   drawZoneOn(mctx, (x, z) => w2m(x, z, c.x, c.z, scale, S), scale);
+  drawDrops(mctx, (x, z) => w2m(x, z, c.x, c.z, scale, S), 5);
   if (p.state === 'plane' || p.state === 'fall') drawPlanePath(mctx, (x, z) => w2m(x, z, c.x, c.z, scale, S));
   drawArrow(mctx, S / 2, S / 2, p.yaw, 9);
+}
+function drawDrops(ctx, tf, r) {
+  for (const C of G.drops) { if (C.taken) continue; const [x, y] = tf(C.pos.x, C.pos.z); ctx.save(); ctx.fillStyle = C.landed ? '#ff4a2a' : 'rgba(255,74,42,' + (0.5 + 0.5 * Math.sin(G.t * 8)) + ')'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.strokeRect(x - r, y - r, r * 2, r * 2); ctx.restore(); }
 }
 function drawZoneOn(ctx, tf, scale) {
   const z = G.zone; if (!z) return;
@@ -727,7 +815,7 @@ function drawBigMap() {
   const k = S / (MAP_HALF * 2 + 100), off = (MAP_HALF * 2 + 100) / 2; const tf = (x, z) => [(x + off) * k, (z + off) * k];
   g.font = '600 18px Barlow, sans-serif'; g.textAlign = 'center';
   for (const T of TOWNS) { const [x, y] = tf(T.x, T.z); g.fillStyle = 'rgba(0,0,0,.55)'; const w = g.measureText(T.name).width + 12; g.fillRect(x - w / 2, y - 13, w, 24); g.fillStyle = '#fff'; g.fillText(T.name, x, y + 5); }
-  drawZoneOn(g, tf, k);
+  drawZoneOn(g, tf, k); drawDrops(g, tf, 8);
   const p = G.player;
   if (p.state === 'plane' || p.state === 'fall') drawPlanePath(g, tf);
   const pc = p.state === 'plane' ? planePos(_q) : p.pos; const [x, y] = tf(pc.x, pc.z); drawArrow(g, x, y, p.yaw, 12);
@@ -777,6 +865,7 @@ function bindCommon() {
   const tap = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); A.initAudio(); fn(); });
   tap('jumpPlane', () => G.player.state === 'plane' && jumpOut(G.player));
   tap('openChute', () => openChute(G.player));
+  $('cratePanel').addEventListener('pointerdown', e => { e.stopPropagation(); const b = e.target.closest('.citem'); const C = $('cratePanel')._crate; if (!b || !C) return; const it = C.items[+b.dataset.i]; if (!it) return; if (it.kind === 'armor') G.player.armor = Math.min(G.player.armor, 0); if (!takeFromCrate(G.player, C, it)) toast('Inventário cheio'); $('cratePanel').dataset.k = ''; hudT = 0; });
   tap('pickupBtn', () => { if (nearLoot) { takeLoot(G.player, nearLoot); nearLoot = null; } });
   tap('bHeal', () => heal());
   document.querySelectorAll('.slot').forEach(el => el.addEventListener('pointerdown', e => { e.stopPropagation(); switchSlot(+el.dataset.slot); }));
@@ -870,7 +959,7 @@ function update(dt) {
       if (G.planeT > G.planeDur + 4) planeMesh.visible = false;
       if (G.planeT >= G.planeDur && G.player.state !== 'plane') A.setEngine(0);
     }
-    updateZone(dt);
+    updateZone(dt); updateDrops(dt);
     if (G.phase === 'play') updatePlayer(dt);
     for (const f of G.fighters) { if (!f.isPlayer) updateBot(f, dt); updateTimers(f, dt); }
     // fall damage free; ensure bots didn't overlap
@@ -882,12 +971,13 @@ function update(dt) {
   const cp = camera.position;
   if (cullT <= 0) {
     cullT = 0.4;
-    for (const L of G.loot) if (!L.taken) L.g.visible = Math.hypot(L.pos.x - cp.x, L.pos.z - cp.z) < 70;
+    for (const L of G.loot) if (!L.taken) L.g.visible = L.drop || Math.hypot(L.pos.x - cp.x, L.pos.z - cp.z) < (L.kind === 'crate' ? 160 : 95);
     for (const f of G.fighters) if (f.state !== 'plane' && (f.alive || f.deadT < 25)) f.m.root.visible = f.pos.distanceTo(cp) < 320;
   }
-  for (const L of G.loot) if (L.g.visible && !L.taken) { L.inner.rotation.y += dt * 1.2; L.inner.position.y = 0.45 + Math.sin(G.t * 2 + L.pos.x) * 0.06; }
+  for (const L of G.loot) if (L.g.visible && !L.taken && L.kind !== 'crate') { L.inner.rotation.y += dt * 1.2; L.inner.position.y = 0.45 + Math.sin(G.t * 2 + L.pos.x) * 0.06; }
   for (const f of G.fighters) if (f.m.root.visible) poseFighter(f, dt);
   updateCamera(dt);
+  if (grassUpd && G.player && G.player.pos.y < 60) grassUpd(G.player.pos.x, G.player.pos.z);
   if (G.phase === 'play') updateHUD(dt);
 }
 const clock = new THREE.Clock();
@@ -905,18 +995,20 @@ window.render_game_to_text = () => {
   return JSON.stringify({ coords: 'x east, z south, y up (m)', phase: G.phase, alive: G.alive, player: p && { state: p.state, x: +p.pos.x.toFixed(1), y: +p.pos.y.toFixed(1), z: +p.pos.z.toFixed(1), yaw: +p.yaw.toFixed(2), hp: Math.round(p.hp), armor: Math.round(p.armor), kills: p.kills, weapon: p.weapon.id, mag: p.inst?.mag, ammo: p.ammo, meds: p.meds }, zone: G.zone && { cx: Math.round(G.zone.cx), cz: Math.round(G.zone.cz), r: Math.round(G.zone.r), state: G.zone.state, t: Math.round(G.zone.timer) }, nearbyEnemies: near, nearLoot: nearLoot?.label, planeT: +G.planeT.toFixed(1) });
 };
 window.__input = input;
-window.__dbg = { jumpOut: () => jumpOut(G.player), give: (id) => { const p = G.player; p.slots[0] = { id, mag: W[id].mag }; p.cur = 0; p.ammo[W[id].type] += 90; }, tp: (x, z) => { G.player.pos.set(x, 0, z); } };
+window.__dbg = { jumpOut: () => jumpOut(G.player), give: (id) => { const p = G.player; p.slots[0] = { id, mag: W[id].mag }; p.cur = 0; p.ammo[W[id].type] += 90; }, tp: (x, z) => { G.player.pos.set(x, 0, z); }, drop: () => { spawnSupplyDrop(); const C = G.drops[G.drops.length - 1]; C.g.position.set(G.player.pos.x + 4, 20, G.player.pos.z + 3); }, killNear: () => { const p = G.player; const b = G.fighters.find(f => f !== p && f.alive); b.state = 'ground'; b.pos.set(p.pos.x + 2.5, 0, p.pos.z - 2); if (!b.slots[0]) b.slots[0] = { id: 'fuzil', mag: 30 }; b.ammo.pesada = 60; b.meds = 2; kill(b, p, 'fuzil', false); }, crate: () => nearCrate && nearCrate.items.map(i => i.label) };
 
 // ---------------- boot ----------------
 (async function boot() {
-  setLoad(10, 'Gerando texturas…'); await nextFrame();
+  setLoad(5, 'Carregando texturas realistas…'); TX.setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  let nTex = 0; await TX.loadPhotos(() => { nTex++; setLoad(5 + nTex * 1.4, 'Carregando texturas realistas…'); });
+  setLoad(33, 'Gerando materiais…'); await nextFrame();
   buildMaterials(renderer);
   setLoad(35, 'Construindo cidades e ruínas…'); await nextFrame();
   const ground = buildWorld(scene);
   setLoad(70, 'Espalhando armas e suprimentos…'); await nextFrame();
   planeMesh = makePlane(M); planeMesh.visible = false; scene.add(planeMesh);
   spawnLoot();
-  buildMapBase(ground.canvas, ground.W);
+  buildMapBase(ground.canvas, ground.W); grassUpd = makeGrass(scene, ground.canvas, ground.W);
   setLoad(90, 'Preparando o avião…'); await nextFrame();
   initZone(); zoneWall.visible = true;
   buildMenu(); bindTouch(); bindCommon();

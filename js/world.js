@@ -95,30 +95,31 @@ export function buildMaterials(renderer) {
   const brick = TX.texBrick(), plaster = TX.texPlaster(), concrete = TX.texConcrete(), wood = TX.texWood(),
     roof = TX.texRoof(), metal = TX.texMetal(), sand = TX.texSandbag(), tile = TX.texTile(), planeT = TX.texPlane();
   const S = (o) => new THREE.MeshStandardMaterial(o);
-  M.brick = S({ map: brick, roughness: 0.92 });
-  M.plasterW = S({ map: plaster, color: 0xf3efe6, roughness: 0.95 });
-  M.plasterY = S({ map: plaster, color: 0xf0d79a, roughness: 0.95 });
-  M.plasterB = S({ map: plaster, color: 0xa9c9d8, roughness: 0.95 });
-  M.plasterP = S({ map: plaster, color: 0xe8b9a8, roughness: 0.95 });
-  M.plasterG = S({ map: plaster, color: 0xbfd3a6, roughness: 0.95 });
-  M.concrete = S({ map: concrete, roughness: 0.95 });
-  M.concreteDark = S({ map: concrete, color: 0x8a8580, roughness: 0.95 });
-  M.wood = S({ map: wood, roughness: 0.85 });
-  M.woodRed = S({ map: wood, color: 0xc0574a, roughness: 0.85 });
-  M.roof = S({ map: roof, roughness: 0.8 });
-  M.metal = S({ map: metal, roughness: 0.6, metalness: 0.2 });
-  M.metalRed = S({ map: metal, color: 0xb2432f, roughness: 0.6, metalness: 0.2 });
-  M.metalBlue = S({ map: metal, color: 0x3d6f9e, roughness: 0.6, metalness: 0.2 });
-  M.metalGreen = S({ map: metal, color: 0x4f7a4a, roughness: 0.6, metalness: 0.2 });
-  M.metalOrange = S({ map: metal, color: 0xd98a32, roughness: 0.6, metalness: 0.2 });
-  M.burnt = S({ map: metal, color: 0x3b3430, roughness: 0.9, metalness: 0.3 });
+  const P = (name, fb, o = {}) => { const ph = TX.PH[name]; if (ph && ph.map) { const m = S({ ...o, map: ph.map, normalMap: ph.normal || null, normalScale: new THREE.Vector2(o.ns ?? 1, o.ns ?? 1) }); delete m.ns; return m; } return S({ ...o, map: fb }); };
+  M.brick = P('red_brick_03', brick, { roughness: 0.92 });
+  M.plasterW = P('painted_plaster_wall', plaster, { color: 0xf3efe6, roughness: 0.95 });
+  M.plasterY = P('painted_plaster_wall', plaster, { color: 0xf0d08a, roughness: 0.95 });
+  M.plasterB = P('painted_plaster_wall', plaster, { color: 0x9fc3d6, roughness: 0.95 });
+  M.plasterP = P('painted_plaster_wall', plaster, { color: 0xe8b09e, roughness: 0.95 });
+  M.plasterG = P('painted_plaster_wall', plaster, { color: 0xb9d09c, roughness: 0.95 });
+  M.concrete = P('concrete_wall_008', concrete, { roughness: 0.95 });
+  M.concreteDark = P('concrete_wall_008', concrete, { color: 0x8a8580, roughness: 0.95 });
+  M.wood = P('brown_planks_09', wood, { roughness: 0.85 });
+  M.woodRed = P('brown_planks_09', wood, { color: 0xd06a5a, roughness: 0.85 });
+  M.roof = P('clay_roof_tiles_02', roof, { roughness: 0.8 });
+  M.metal = P('corrugated_iron', metal, { roughness: 0.6, metalness: 0.25 });
+  M.metalRed = P('corrugated_iron', metal, { color: 0xc0503a, roughness: 0.6, metalness: 0.25 });
+  M.metalBlue = P('corrugated_iron', metal, { color: 0x4a7fb0, roughness: 0.6, metalness: 0.25 });
+  M.metalGreen = P('corrugated_iron', metal, { color: 0x5f8a58, roughness: 0.6, metalness: 0.25 });
+  M.metalOrange = P('corrugated_iron', metal, { color: 0xe09a42, roughness: 0.6, metalness: 0.25 });
+  M.burnt = P('corrugated_iron', metal, { color: 0x3b3430, roughness: 0.9, metalness: 0.3 });
   M.rebar = S({ color: 0x4a3426, roughness: 0.7, metalness: 0.6 });
   M.sand = S({ map: sand, roughness: 1 });
-  M.tile = S({ map: tile, roughness: 0.6 });
+  M.tile = P('floor_tiles_02', tile, { roughness: 0.6 });
   M.glass = S({ color: 0x2b3c48, roughness: 0.1, metalness: 0.8 });
-  M.trunk = S({ color: 0x5b4330, roughness: 1, map: wood });
+  M.trunk = P('bark_brown_02', wood, { roughness: 1 });
   M.leaf = S({ color: 0xffffff, roughness: 0.9, flatShading: true });
-  M.rock = S({ color: 0x9a948a, roughness: 1, flatShading: true, map: concrete });
+  M.rock = P('dry_ground_rocks', concrete, { color: 0xb0aaa0, roughness: 1 });
   M.hay = S({ color: 0xd8b85a, roughness: 1, map: TX.texFabric() });
   M.tire = S({ color: 0x1b1b1b, roughness: 0.9 });
   M.plane = S({ map: planeT, roughness: 0.55, metalness: 0.4 });
@@ -462,14 +463,21 @@ function buildGround(scene) {
     g.beginPath(); g.moveTo(toPx(A.x), toPx(A.z)); g.quadraticCurveTo(toPx(mx), toPx(mz), toPx(B.x), toPx(B.z)); g.stroke(); g.setLineDash([]);
   }
   const tex = TX.toTex(c); tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  const detail = TX.texGrassDetail();
+  const ph = TX.PH.sparse_grass; const detail = (ph && ph.map) || TX.texGrassDetail(); const isPhoto = !!(ph && ph.map);
   const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.97 });
+  if (ph && ph.normal) { const n = ph.normal.clone(); n.needsUpdate = true; n.repeat.set(W / 3.5, W / 3.5); mat.normalMap = n; mat.normalScale.set(0.9, 0.9); }
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.detailMap = { value: detail };
     sh.fragmentShader = sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D detailMap;')
       .replace('#include <map_fragment>', `#include <map_fragment>
-        vec3 dt = texture2D(detailMap, vMapUv * 260.0).rgb; vec3 dt2 = texture2D(detailMap, vMapUv * 37.0).rgb;
-        diffuseColor.rgb *= (dt * 1.55 + 0.2) * (dt2 * 0.6 + 0.72);`);
+        vec3 dt = texture2D(detailMap, vMapUv * ${(1).toFixed(1)} * DREP).rgb; vec3 dt2 = texture2D(detailMap, vMapUv * DREP * 0.13).rgb;
+        #ifdef PHOTO
+        float l1 = dot(dt, vec3(0.3,0.59,0.11)) / 0.054, l2 = dot(dt2, vec3(0.3,0.59,0.11)) / 0.054;
+        diffuseColor.rgb *= clamp(l1, 0.25, 2.4) * 0.92 * (clamp(l2, 0.4, 1.8) * 0.3 + 0.7);
+        #else
+        diffuseColor.rgb *= (dt * 1.55 + 0.2) * (dt2 * 0.6 + 0.72);
+        #endif`);
+    sh.fragmentShader = (isPhoto ? '#define PHOTO\n' : '') + '#define DREP ' + (W / 3.5).toFixed(1) + '\n' + sh.fragmentShader;
   };
   const geo = new THREE.PlaneGeometry(W, W, 1, 1); geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; scene.add(mesh);
@@ -643,4 +651,32 @@ export function collide(pos, r) {
 export function insideSolid(x, z) {
   const list = queryCols(x - 0.6, x + 0.6, z - 0.6, z + 0.6, _cols);
   return list.some(c => c.minY < 1.5 && c.maxY > 0.4 && x > c.minX - 0.6 && x < c.maxX + 0.6 && z > c.minZ - 0.6 && z < c.maxZ + 0.6);
+}
+
+// ---------- grass tufts patch that follows the player ----------
+export function makeGrass(scene, groundCanvas, W) {
+  const c = TX.mkCanvas(64, 64), g = c.getContext('2d');
+  for (let i = 0; i < 22; i++) { const x = 4 + Math.random() * 56, h = 30 + Math.random() * 32, lean = (Math.random() - 0.5) * 18; const gr = g.createLinearGradient(0, 64, 0, 64 - h); gr.addColorStop(0, '#5f7f34'); gr.addColorStop(1, Math.random() < 0.3 ? '#c9c06a' : '#8fae4a'); g.strokeStyle = gr; g.lineWidth = 1.6 + Math.random() * 1.6; g.beginPath(); g.moveTo(x, 64); g.quadraticCurveTo(x + lean * 0.3, 64 - h * 0.6, x + lean, 64 - h); g.stroke(); }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1 });
+  const q1 = new THREE.PlaneGeometry(0.9, 0.55).translate(0, 0.27, 0), q2 = q1.clone().rotateY(Math.PI / 2);
+  const geo = mergeGeometries([q1, q2]); for (const n of geo.attributes.normal.array.keys()) if (n % 3 === 1) geo.attributes.normal.array[n] = 1; else geo.attributes.normal.array[n] = 0;
+  const N = 4200, R = 38; const mesh = new THREE.InstancedMesh(geo, mat, N); mesh.frustumCulled = false; scene.add(mesh);
+  const img = groundCanvas.getContext('2d').getImageData(0, 0, groundCanvas.width, groundCanvas.height).data, S = groundCanvas.width;
+  const grassy = (x, z) => { const px = Math.floor((x / W + 0.5) * S), pz = Math.floor((z / W + 0.5) * S); if (px < 0 || pz < 0 || px >= S || pz >= S) return false; const k = (pz * S + px) * 4; const r = img[k], gg = img[k + 1], b = img[k + 2]; return gg > r - 12 && gg > b + 14; };
+  const h = (a, b) => { let t = Math.imul(a * 374761393 + b * 668265263, 1274126177); t ^= t >>> 13; t = Math.imul(t, 1274126177); return ((t ^ (t >>> 16)) >>> 0) / 4294967296; };
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  let lx = 1e9, lz = 1e9;
+  return function update(x, z) {
+    if (Math.hypot(x - lx, z - lz) < 6) return; lx = x; lz = z;
+    let n = 0; const step = 1.05; const x0 = Math.floor((x - R) / step), x1 = Math.floor((x + R) / step), z0 = Math.floor((z - R) / step), z1 = Math.floor((z + R) / step);
+    for (let ix = x0; ix <= x1 && n < N; ix++) for (let iz = z0; iz <= z1 && n < N; iz++) {
+      const r = h(ix, iz); if (r > 0.55) continue;
+      const gx = (ix + h(iz, ix)) * step, gz = (iz + h(ix + 7, iz - 3)) * step;
+      if ((gx - x) ** 2 + (gz - z) ** 2 > R * R || !grassy(gx, gz) || insideSolid(gx, gz)) continue;
+      q.setFromAxisAngle(up, r * 20); const s = 0.7 + h(ix * 3, iz) * 0.9; sc.set(s, s * (0.8 + r), s); ps.set(gx, 0, gz);
+      m4.compose(ps, q, sc); mesh.setMatrixAt(n++, m4);
+    }
+    mesh.count = n; mesh.instanceMatrix.needsUpdate = true; window.__grassN = n;
+  };
 }

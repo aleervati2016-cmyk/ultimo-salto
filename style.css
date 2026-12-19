@@ -100,3 +100,11 @@ body.touch #keys{display:none}
 #debug{position:fixed;left:0;bottom:0;z-index:60;font:10px/1.4 monospace;color:#9f9;background:rgba(0,0,0,.45);padding:2px 6px;pointer-events:none;white-space:pre}
 @media (max-width:700px){.chars{grid-template-columns:repeat(2,minmax(0,1fr))}#compass{display:none}}
 @media (max-height:500px){.menu-inner{gap:10px}.brand h1{font-size:44px}.brand p{font-size:14px}.char{padding:6px 8px}.char b{font-size:15px}.cta{padding:10px 32px;font-size:18px}.tbtn.sm{width:52px;height:52px;font-size:9.5px}#bFire{width:80px;height:80px}#joyBase{width:110px;height:110px}#bFireL{bottom:calc(12% + 125px)}}
+
+#cratePanel{position:absolute;right:calc(24% + env(safe-area-inset-right));top:18%;width:min(260px,34vw);max-height:46vh;overflow-y:auto;background:rgba(12,14,16,.78);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:6px;pointer-events:auto;backdrop-filter:blur(4px);z-index:6}
+#cratePanel .ctitle{font-family:var(--fd);font-size:12px;letter-spacing:.12em;color:#ffb02e;padding:4px 6px 6px}
+#cratePanel .citem{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:rgba(255,255,255,.06);color:#eee;font-size:13px;padding:8px;border-radius:6px;margin-bottom:4px;border:0}
+#cratePanel .citem b{margin-left:auto;font-size:11px;color:#1a1206;background:#ffb02e;border-radius:4px;padding:2px 6px}
+#cratePanel .cdot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+#cratePanel .t1{color:#ddd}#cratePanel .t2{color:#7be07b}#cratePanel .t3{color:#6cb8ff}#cratePanel .t4{color:#d39bff}
+#cratePanel .citem span+*{}
