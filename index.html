@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Último Salto — Battle Royale</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Barlow:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="loading"><div class="ld-title">ÚLTIMO SALTO</div><div class="ld-sub" id="ldtxt">Construindo a ilha…</div><div class="ld-bar"><i id="ldbar"></i></div></div>
+
+<div id="menu" class="hidden">
+  <div class="menu-inner">
+    <div class="brand"><div class="brand-kicker">BATTLE ROYALE · ILHA DE FERRO</div><h1>ÚLTIMO SALTO</h1><p>20 sobreviventes. Um avião. Só um sai vivo.</p></div>
+    <div class="chars" id="chars"></div>
+    <button id="play" class="cta">JOGAR</button>
+    <div class="howto" id="howto"></div>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="topleft" class="panel">
+    <div class="stat"><span class="lbl">VIVOS</span><span id="alive" class="num">20</span></div>
+    <div class="stat"><span class="lbl">ABATES</span><span id="kills" class="num">0</span></div>
+    <div class="stat zone"><span class="lbl" id="zonelbl">ZONA</span><span id="zonetime" class="num">--</span></div>
+  </div>
+  <div id="compass"><div id="compassStrip"></div><i></i></div>
+  <canvas id="minimap" width="300" height="300"></canvas>
+  <div id="killfeed"></div>
+  <div id="center-msg"></div>
+  <div id="location"></div>
+  <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b></b></div>
+  <div id="hitmarker"></div>
+  <div id="scope"><div class="lens"></div></div>
+  <div id="dmgflash"></div><div id="zonetint"></div>
+  <div id="dmgdirs"></div>
+  <div id="altimeter"><span id="alt">0</span> m</div>
+  <div id="progress"><span id="progtxt">Recarregando</span><div><i id="progbar"></i></div></div>
+  <div id="bottom">
+    <div id="slots">
+      <div class="slot" data-slot="0"><div class="sname">VAZIO</div><div class="sammo"></div></div>
+      <div class="slot" data-slot="1"><div class="sname">VAZIO</div><div class="sammo"></div></div>
+    </div>
+    <div id="bars"><div class="bar armor"><i id="armorbar"></i></div><div class="bar hp"><i id="hpbar"></i><span id="hptxt">100</span></div></div>
+  </div>
+  <div id="pickup" class="hidden"><button id="pickupBtn" class="btn-pick">PEGAR</button></div>
+
+  <!-- action buttons -->
+  <button id="jumpPlane" class="big-action hidden">PULAR</button>
+  <button id="openChute" class="big-action hidden">ABRIR PARAQUEDAS</button>
+  <div id="planeInfo" class="hidden"></div>
+
+  <div id="touch">
+    <div id="joyBase"><div id="joyKnob"></div></div>
+    <button class="tbtn" id="bFire">ATIRAR</button>
+    <button class="tbtn" id="bFireL">ATIRAR</button>
+    <button class="tbtn sm" id="bAim">MIRA</button>
+    <button class="tbtn sm" id="bJump">PULO</button>
+    <button class="tbtn sm" id="bCrouch">AGACHAR</button>
+    <button class="tbtn sm" id="bReload">RECARREGAR</button>
+  </div>
+  <button class="tbtn sm" id="bHeal">KIT <span id="medcount">0</span></button>
+  <div id="keys" class="panel">WASD mover · Mouse mirar · Clique atirar · Botão direito mira · Shift correr · Espaço pular · C agachar · R recarregar · E pegar · H curar · 1/2 armas · F pular/paraquedas · M mapa</div>
+</div>
+
+<div id="bigmap" class="hidden"><canvas id="bigmapc" width="900" height="900"></canvas><div class="bm-close">Toque para fechar</div></div>
+
+<div id="end" class="hidden">
+  <div class="end-inner">
+    <div id="endKicker" class="brand-kicker">FIM DE JOGO</div>
+    <h2 id="endTitle">ELIMINADO</h2>
+    <div class="end-stats"><div><span id="endPlace">#5</span><small>COLOCAÇÃO</small></div><div><span id="endKills">0</span><small>ABATES</small></div><div><span id="endTime">0:00</span><small>SOBREVIVEU</small></div></div>
+    <button id="again" class="cta">JOGAR DE NOVO</button>
+  </div>
+</div>
+<div id="debug"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
