@@ -12,6 +12,15 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
 const rand = (a, b) => a + Math.random() * (b - a);
 const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+// graphics quality: ?q=baixo|medio|alto, otherwise auto-detect
+const QP = new URLSearchParams(location.search).get('q');
+const weakDevice = (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 4) <= 3 || Math.min(screen.width, screen.height) * (devicePixelRatio || 1) < 700;
+const QUALITY = ['baixo', 'medio', 'alto'].includes(QP) ? QP : (isTouch ? (weakDevice ? 'baixo' : 'medio') : 'alto');
+const Q = {
+  baixo: { pr: 1, shadow: 512, soft: false, grassN: 700, grassR: 16, tex: 'low', normals: false, hdr: false, far: 700, aniso: 2 },
+  medio: { pr: 1.25, shadow: 1024, soft: true, grassN: 1800, grassR: 26, tex: 'med', normals: true, hdr: true, far: 1000, aniso: 4 },
+  alto: { pr: 2, shadow: 2048, soft: true, grassN: 4200, grassR: 38, tex: '', normals: true, hdr: true, far: 1100, aniso: 8 },
+}[QUALITY];
 if (isTouch) document.body.classList.add('touch');
 
 const setLoad = (p, t) => { $('ldbar').style.width = p + '%'; if (t) $('ldtxt').textContent = t; };
@@ -19,14 +28,14 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(
 
 // ---------------- renderer / scene ----------------
 const renderer = new THREE.WebGLRenderer({ antialias: !isTouch, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.5 : 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, Q.pr));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = Q.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 renderer.domElement.id = 'game'; document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const FOG = new THREE.Color(0xc9d9e6);
-scene.fog = new THREE.Fog(FOG, 120, 1100);
+scene.fog = new THREE.Fog(FOG, Q.far * 0.11, Q.far);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 4000);
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 
@@ -41,11 +50,11 @@ const skyMat = new THREE.ShaderMaterial({
     if(vW.y<0.0) c = hor; gl_FragColor = vec4(c,1.0);} `
 });
 { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.35;
-  new RGBELoader().load('tex/sky.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pm.fromEquirectangular(t).texture; scene.environmentIntensity = 0.55; t.dispose(); }); }
+  if (Q.hdr) new RGBELoader().load('tex/sky.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pm.fromEquirectangular(t).texture; scene.environmentIntensity = 0.55; t.dispose(); }); }
 const sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 32, 16), skyMat); scene.add(sky);
 const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5a5040, 1.1); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
-sun.castShadow = true; sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
+sun.castShadow = true; sun.shadow.mapSize.set(Q.shadow, Q.shadow);
 const SH = 45; Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 400 });
 sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
@@ -987,7 +996,16 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (!window.__manual) update(dt);
   renderer.render(scene, camera);
-  fpsF++; fpsT += dt; if (fpsT > 1) { fps = fpsF / fpsT; fpsF = 0; fpsT = 0; dbg.textContent = `FPS ${fps.toFixed(0)} · draw ${renderer.info.render.calls} · tri ${(renderer.info.render.triangles / 1000).toFixed(0)}k`; }
+  fpsF++; fpsT += dt; if (fpsT > 1) { fps = fpsF / fpsT; fpsF = 0; fpsT = 0; autoQuality(fps); dbg.textContent = `FPS ${fps.toFixed(0)} · draw ${renderer.info.render.calls} · tri ${(renderer.info.render.triangles / 1000).toFixed(0)}k`; }
+}
+let lowFpsN = 0, downgraded = 0;
+function autoQuality(f) {
+  if (G.phase !== 'play' || window.__manual || downgraded >= 2) return;
+  lowFpsN = f < 24 ? lowFpsN + 1 : 0;
+  if (lowFpsN < 5) return; lowFpsN = 0; downgraded++;
+  if (downgraded === 1) { renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1)); if (grassUpd) grassUpd.limit(0.4); }
+  else { renderer.setPixelRatio(0.8); renderer.shadowMap.type = THREE.BasicShadowMap; sun.shadow.mapSize.set(512, 512); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } if (grassUpd) grassUpd.limit(0); }
+  renderer.setSize(innerWidth, innerHeight); toast('Gráficos ajustados para rodar melhor');
 }
 window.advanceTime = (ms) => { window.__manual = true; const n = Math.max(1, Math.round(ms / (1000 / 60))); for (let i = 0; i < n; i++) update(1 / 60); renderer.render(scene, camera); };
 window.render_game_to_text = () => {
@@ -999,8 +1017,8 @@ window.__dbg = { jumpOut: () => jumpOut(G.player), give: (id) => { const p = G.p
 
 // ---------------- boot ----------------
 (async function boot() {
-  setLoad(5, 'Carregando texturas realistas…'); TX.setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
-  let nTex = 0; await TX.loadPhotos(() => { nTex++; setLoad(5 + nTex * 1.4, 'Carregando texturas realistas…'); });
+  setLoad(5, 'Carregando texturas realistas…'); TX.setAniso(Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()));
+  let nTex = 0; await TX.loadPhotos({ dir: Q.tex, normals: Q.normals }, () => { nTex++; setLoad(5 + nTex * 1.4, 'Carregando texturas realistas…'); });
   setLoad(33, 'Gerando materiais…'); await nextFrame();
   buildMaterials(renderer);
   setLoad(35, 'Construindo cidades e ruínas…'); await nextFrame();
@@ -1008,10 +1026,11 @@ window.__dbg = { jumpOut: () => jumpOut(G.player), give: (id) => { const p = G.p
   setLoad(70, 'Espalhando armas e suprimentos…'); await nextFrame();
   planeMesh = makePlane(M); planeMesh.visible = false; scene.add(planeMesh);
   spawnLoot();
-  buildMapBase(ground.canvas, ground.W); grassUpd = makeGrass(scene, ground.canvas, ground.W);
+  buildMapBase(ground.canvas, ground.W); grassUpd = makeGrass(scene, ground.canvas, ground.W, Q.grassN, Q.grassR);
   setLoad(90, 'Preparando o avião…'); await nextFrame();
   initZone(); zoneWall.visible = true;
   buildMenu(); bindTouch(); bindCommon();
+  document.querySelectorAll('#quality button').forEach(b => { b.classList.toggle('on', b.dataset.q === QUALITY); b.onclick = () => { if (b.dataset.q === QUALITY) return; const u = new URL(location.href); u.searchParams.set('q', b.dataset.q); location.replace(u.toString()); }; });
   renderer.compile(scene, camera);
   setLoad(100); await nextFrame();
   $('loading').classList.add('hidden'); $('menu').classList.remove('hidden');

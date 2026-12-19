@@ -108,3 +108,8 @@ body.touch #keys{display:none}
 #cratePanel .cdot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
 #cratePanel .t1{color:#ddd}#cratePanel .t2{color:#7be07b}#cratePanel .t3{color:#6cb8ff}#cratePanel .t4{color:#d39bff}
 #cratePanel .citem span+*{}
+
+.quality{display:flex;align-items:center;justify-content:flex-start;gap:6px;margin:4px 0 10px;font-size:12px;letter-spacing:.12em;color:#bbb}
+.quality span{margin-right:4px}
+.quality button{background:rgba(255,255,255,.08);color:#ddd;border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:6px 12px;font-weight:700;font-size:12px;letter-spacing:.08em}
+.quality button.on{background:#ffb02e;color:#1a1206;border-color:#ffb02e}

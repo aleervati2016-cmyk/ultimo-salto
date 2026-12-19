@@ -91,7 +91,7 @@ function wall(mat, axis, a, b, c, h, t, openings = [], y0 = 0) {
 // ---------- materials ----------
 export const M = {};
 export function buildMaterials(renderer) {
-  TX.setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  // anisotropy is set by main.js according to the quality level
   const brick = TX.texBrick(), plaster = TX.texPlaster(), concrete = TX.texConcrete(), wood = TX.texWood(),
     roof = TX.texRoof(), metal = TX.texMetal(), sand = TX.texSandbag(), tile = TX.texTile(), planeT = TX.texPlane();
   const S = (o) => new THREE.MeshStandardMaterial(o);
@@ -654,24 +654,25 @@ export function insideSolid(x, z) {
 }
 
 // ---------- grass tufts patch that follows the player ----------
-export function makeGrass(scene, groundCanvas, W) {
+export function makeGrass(scene, groundCanvas, W, N = 4200, R = 38) {
   const c = TX.mkCanvas(64, 64), g = c.getContext('2d');
   for (let i = 0; i < 22; i++) { const x = 4 + Math.random() * 56, h = 30 + Math.random() * 32, lean = (Math.random() - 0.5) * 18; const gr = g.createLinearGradient(0, 64, 0, 64 - h); gr.addColorStop(0, '#5f7f34'); gr.addColorStop(1, Math.random() < 0.3 ? '#c9c06a' : '#8fae4a'); g.strokeStyle = gr; g.lineWidth = 1.6 + Math.random() * 1.6; g.beginPath(); g.moveTo(x, 64); g.quadraticCurveTo(x + lean * 0.3, 64 - h * 0.6, x + lean, 64 - h); g.stroke(); }
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1 });
   const q1 = new THREE.PlaneGeometry(0.9, 0.55).translate(0, 0.27, 0), q2 = q1.clone().rotateY(Math.PI / 2);
   const geo = mergeGeometries([q1, q2]); for (const n of geo.attributes.normal.array.keys()) if (n % 3 === 1) geo.attributes.normal.array[n] = 1; else geo.attributes.normal.array[n] = 0;
-  const N = 4200, R = 38; const mesh = new THREE.InstancedMesh(geo, mat, N); mesh.frustumCulled = false; scene.add(mesh);
+  const mesh = new THREE.InstancedMesh(geo, mat, N); mesh.frustumCulled = false; scene.add(mesh);
   const img = groundCanvas.getContext('2d').getImageData(0, 0, groundCanvas.width, groundCanvas.height).data, S = groundCanvas.width;
   const grassy = (x, z) => { const px = Math.floor((x / W + 0.5) * S), pz = Math.floor((z / W + 0.5) * S); if (px < 0 || pz < 0 || px >= S || pz >= S) return false; const k = (pz * S + px) * 4; const r = img[k], gg = img[k + 1], b = img[k + 2]; return gg > r - 12 && gg > b + 14; };
   const h = (a, b) => { let t = Math.imul(a * 374761393 + b * 668265263, 1274126177); t ^= t >>> 13; t = Math.imul(t, 1274126177); return ((t ^ (t >>> 16)) >>> 0) / 4294967296; };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   let lx = 1e9, lz = 1e9;
-  return function update(x, z) {
+  let lim = 1;
+  const update = function (x, z) {
     if (Math.hypot(x - lx, z - lz) < 6) return; lx = x; lz = z;
     let n = 0; const step = 1.05; const x0 = Math.floor((x - R) / step), x1 = Math.floor((x + R) / step), z0 = Math.floor((z - R) / step), z1 = Math.floor((z + R) / step);
     for (let ix = x0; ix <= x1 && n < N; ix++) for (let iz = z0; iz <= z1 && n < N; iz++) {
-      const r = h(ix, iz); if (r > 0.55) continue;
+      const r = h(ix, iz); if (r > 0.55 * lim) continue;
       const gx = (ix + h(iz, ix)) * step, gz = (iz + h(ix + 7, iz - 3)) * step;
       if ((gx - x) ** 2 + (gz - z) ** 2 > R * R || !grassy(gx, gz) || insideSolid(gx, gz)) continue;
       q.setFromAxisAngle(up, r * 20); const s = 0.7 + h(ix * 3, iz) * 0.9; sc.set(s, s * (0.8 + r), s); ps.set(gx, 0, gz);
@@ -679,4 +680,6 @@ export function makeGrass(scene, groundCanvas, W) {
     }
     mesh.count = n; mesh.instanceMatrix.needsUpdate = true; window.__grassN = n;
   };
+  update.limit = (k) => { lim = k; mesh.visible = k > 0; lx = 1e9; };
+  return update;
 }

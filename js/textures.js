@@ -218,8 +218,9 @@ export function texPlane() {
 // ---------- photo PBR textures (Poly Haven, CC0) ----------
 export const PH = {};
 const PHOTO = ['sparse_grass', 'red_brick_03', 'painted_plaster_wall', 'concrete_wall_008', 'brown_planks_09', 'clay_roof_tiles_02', 'corrugated_iron', 'floor_tiles_02', 'bark_brown_02', 'dry_ground_rocks'];
-export function loadPhotos(onEach) {
+export function loadPhotos(opt = {}, onEach) {
+  const dir = opt.dir ? 'tex/' + opt.dir + '/' : 'tex/';
   const L = new THREE.TextureLoader();
   const one = (url, srgb) => new Promise(res => L.load(url, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; onEach && onEach(); res(t); }, undefined, () => res(null)));
-  return Promise.all(PHOTO.map(async n => { const [d, nm] = await Promise.all([one(`tex/${n}_diff.jpg`, true), one(`tex/${n}_nor.jpg`, false)]); PH[n] = { map: d, normal: nm }; }));
+  return Promise.all(PHOTO.map(async n => { const [d, nm] = await Promise.all([one(`${dir}${n}_diff.jpg`, true), opt.normals === false ? null : one(`${dir}${n}_nor.jpg`, false)]); PH[n] = { map: d, normal: nm }; }));
 }
