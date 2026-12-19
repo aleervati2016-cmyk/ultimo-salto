@@ -353,6 +353,7 @@ function finishReload(f) {
 function volAt(p) { const pl = G.player; if (!pl) return 0; const d = camera.position.distanceTo(p); return clamp(1 / (1 + d / 25), 0, 1); }
 function damage(f, dmg, by, head, wid, at) {
   if (!f.alive) return;
+  if (f.isPlayer && by && !by.isPlayer) dmg *= head ? 0.35 : 0.5; // bots hit the player softer
   if (f.armor > 0) { const ab = Math.min(f.armor, dmg * 0.5); f.armor -= ab; dmg -= ab; if (f.armor <= 0) f.m.vest.visible = false; }
   f.hp -= dmg;
   if (!f.isPlayer) { f.ai.attacker = by; f.ai.attackerT = 4; }
@@ -551,7 +552,7 @@ function updateBot(b, dt) {
       if (canSee(b, o)) { best = o; bd = d; }
     }
     if (ai.attacker && ai.attacker.alive && ai.attackerT > 0 && (!best || best !== ai.attacker) && canSee(b, ai.attacker)) best = ai.attacker;
-    if (best && best !== ai.target) ai.react = rand(0.35, 0.8) / ai.skill;
+    if (best && best !== ai.target) ai.react = rand(0.35, 0.8) / ai.skill * (best.isPlayer ? 1.8 : 1);
     ai.target = best;
   }
   let move = new V3(); let speed = 5.2; let face = null;
@@ -574,13 +575,13 @@ function updateBot(b, dt) {
       ai.burst -= dt;
       if (ai.burst > -0.45 || !w.auto) {
         const tv = Math.hypot(t.vel.x, t.vel.z);
-        ai.err = (0.012 + tv * 0.004 + d * 0.00018) / ai.skill * (t.isPlayer ? 1.15 : 1);
+        ai.err = (0.012 + tv * 0.004 + d * 0.00018) / ai.skill * (t.isPlayer ? 2.1 : 1);
         _o.set(b.pos.x, b.pos.y + 1.5, b.pos.z);
         _d.set(t.pos.x, t.pos.y + (t.crouch ? 0.85 : 1.25), t.pos.z).sub(_o).normalize();
         b.pitch = Math.asin(clamp(_d.y, -1, 1));
         fire(b, _o.clone(), _d.clone());
       }
-      if (ai.burst < -0.45 - rand(0.2, 0.6)) ai.burst = rand(0.3, 0.8);
+      if (ai.burst < -0.45 - rand(0.2, 0.6) * (t.isPlayer ? 2.2 : 1)) ai.burst = rand(0.3, 0.8) * (t.isPlayer ? 0.7 : 1);
     }
   } else {
     b.crouch = false; b.pitch = lerp(b.pitch, 0, dt * 3);
