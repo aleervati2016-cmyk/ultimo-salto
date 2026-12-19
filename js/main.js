@@ -800,13 +800,12 @@ function bindCommon() {
   cv.addEventListener('mousedown', e => {
     A.initAudio();
     if (G.phase !== 'play') return;
-    try { if (!document.pointerLockElement && cv.requestPointerLock) { const r = cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } } catch (er) { }
     if (e.button === 0) input.fire = true; if (e.button === 2) input.aim = true;
   });
   addEventListener('mouseup', e => { if (e.button === 0) input.fire = false; if (e.button === 2) input.aim = false; });
   addEventListener('mousemove', e => {
     if (G.phase !== 'play' || isTouchEvt(e)) return;
-    if (document.pointerLockElement || e.buttons) {
+    if (e.buttons) {
       const s = SENS_M * (G.player?.aiming ? (G.player.weapon.scope ? 0.3 : 0.6) : 1);
       input.lookDX += e.movementX * s; input.lookDY += e.movementY * s;
     }
